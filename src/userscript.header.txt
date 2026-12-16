@@ -1,0 +1,15 @@
+// ==UserScript==
+// @name         Command Center — Qwen Orchestrator
+// @namespace    command-center-qwen
+// @version      1.2.0
+// @description  Панель оркестратора Command Center для chat.qwen.ai: Stage Plan / OPS, перехват промптов и ответов, задачи в отдельном блоке для ручного переноса в исполняющий харнес.
+// @match        https://chat.qwen.ai/*
+// @run-at       document-idle
+// @noframes
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_listValues
+// @grant        GM_setClipboard
+// @grant        GM_registerMenuCommand
+// ==/UserScript==

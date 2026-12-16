@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Mock Qwen for Command Center smoke test</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #f5f7fb; color: #18212f; }
+    .layout { max-width: 920px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; }
+    .messages { flex: 1; padding: 24px 20px 120px; display: flex; flex-direction: column; gap: 18px; }
+    .qwen-chat-message { display: flex; }
+    .qwen-chat-message-user { justify-content: flex-end; }
+    .qwen-chat-message-assistant { justify-content: flex-start; }
+    .chat-user-message-container { background: #dbeafe; padding: 10px 14px; border-radius: 14px; max-width: 78%; }
+    .chat-response-message { background: #fff; border: 1px solid #dbe3ef; border-radius: 14px; padding: 12px 14px; max-width: 88%; }
+    .qwen-markdown-paragraph { white-space: pre-wrap; margin: 4px 0; }
+    pre.qwen-markdown-code { background: #0f172a; color: #e6f0ff; padding: 10px; border-radius: 8px; overflow: auto; }
+    pre.qwen-markdown-code code { white-space: pre; }
+    .qwen-markdown-code-header { display: flex; justify-content: space-between; color: #93c5fd; font-size: 12px; margin-bottom: 6px; }
+    .composer-wrap { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbe3ef; padding: 12px; }
+    .message-input-container { max-width: 900px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; }
+    .message-input-editor { flex: 1; }
+    .message-input-textarea { width: 100%; min-height: 44px; max-height: 160px; font: inherit; padding: 10px; border: 1px solid #b9c6d8; border-radius: 10px; resize: none; }
+    .message-input-right-button-send button { padding: 10px 14px; border-radius: 10px; border: 1px solid #2563eb; background: #2563eb; color: #fff; cursor: pointer; }
+    .response-message-footer { margin-top: 8px; display: flex; gap: 6px; }
+    .response-message-footer button { font-size: 11px; }
+    .note { color: #6b7280; font-size: 12px; padding: 12px 20px 0; }
+  </style>
+</head>
+<body>
+  <div class="note">Mock Qwen DOM for the Command Center smoke test. The real chat.qwen.ai is not contacted.</div>
+  <div class="layout">
+    <div class="messages" id="messages">
+      <div class="qwen-chat-message qwen-chat-message-user" data-initial="1">
+        <div class="chat-user-message-container" data-chat-id="4f184bd7-deb4-40bc-b844-c350bce27031" data-msg-id="initial-user-1">
+          <div class="user-message-content"><p class="whitespace-pre-wrap user-message-content">Начальный вопрос</p></div>
+        </div>
+      </div>
+      <div class="qwen-chat-message qwen-chat-message-assistant" data-initial="1">
+        <div class="chat-response-message" id="chat-response-message-initial-assistant-1">
+          <div class="response-message-content t2t phase-answer">
+            <div class="custom-qwen-markdown"><div class="qwen-markdown">
+              <div class="qwen-markdown-paragraph"><span>Начальный ответ.</span></div>
+            </div></div>
+          </div>
+          <div class="message-hoc-container">
+            <div class="response-message-footer"><div class="response-message-footer-actions"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="composer-wrap">
+    <div class="message-input-container">
+      <input id="filesUpload" type="file" multiple aria-label="Upload files" style="display:none">
+      <div class="message-input-editor">
+        <textarea rows="1" class="message-input-textarea" placeholder="Спросить Qwen" autocomplete="off"></textarea>
+      </div>
+      <div class="message-input-right-button">
+        <div class="message-input-right-button-send">
+          <button class="send-button" type="button" aria-label="Отправить">→</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const CHAT_ID = '4f184bd7-deb4-40bc-b844-c350bce27031';
+      let activeChatId = CHAT_ID;
+      const messages = document.getElementById('messages');
+      const textarea = document.querySelector('textarea.message-input-textarea');
+      const sendButton = document.querySelector('button.send-button');
+      let msgCounter = 0;
+      window.__mock = {
+        sent: [],
+        assistantResponses: [],
+        setChatId(id) { activeChatId = String(id || CHAT_ID); },
+        getChatId() { return activeChatId; },
+        clearMessages() { messages.replaceChildren(); },
+      };
+
+      function uid(prefix) {
+        msgCounter += 1;
+        return prefix + '-' + Date.now() + '-' + msgCounter;
+      }
+
+      function appendUser(text) {
+        window.__mock.sent.push(text);
+        const wrapper = document.createElement('div');
+        wrapper.className = 'qwen-chat-message qwen-chat-message-user';
+        const container = document.createElement('div');
+        container.className = 'chat-user-message-container';
+        container.setAttribute('data-chat-id', activeChatId);
+        container.setAttribute('data-msg-id', uid('mock-user'));
+        const content = document.createElement('div');
+        content.className = 'user-message-content';
+        const p = document.createElement('p');
+        p.className = 'whitespace-pre-wrap user-message-content';
+        p.textContent = text;
+        content.appendChild(p);
+        container.appendChild(content);
+        wrapper.appendChild(container);
+        messages.appendChild(wrapper);
+        window.scrollTo(0, document.body.scrollHeight);
+      }
+
+      function codeBlock(lang, code) {
+        const pre = document.createElement('pre');
+        pre.className = 'qwen-markdown-code';
+        const headerWrapper = document.createElement('div');
+        headerWrapper.className = 'qwen-markdown-code-header-wrapper';
+        const header = document.createElement('div');
+        header.className = 'qwen-markdown-code-header';
+        const langNode = document.createElement('div');
+        langNode.textContent = lang;
+        const actions = document.createElement('div');
+        actions.className = 'qwen-markdown-code-header-actions';
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.textContent = 'Копировать';
+        actions.appendChild(copy);
+        header.appendChild(langNode);
+        header.appendChild(actions);
+        headerWrapper.appendChild(header);
+        const body = document.createElement('div');
+        const codeEl = document.createElement('code');
+        codeEl.textContent = code;
+        body.appendChild(codeEl);
+        pre.appendChild(headerWrapper);
+        pre.appendChild(body);
+        return pre;
+      }
+
+      function appendAssistant(blocks) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'qwen-chat-message qwen-chat-message-assistant';
+        const card = document.createElement('div');
+        card.className = 'chat-response-message';
+        card.id = 'chat-response-message-' + uid('assistant');
+        const content = document.createElement('div');
+        content.className = 'response-message-content t2t phase-answer';
+        const markdown = document.createElement('div');
+        markdown.className = 'custom-qwen-markdown';
+        const markdownInner = document.createElement('div');
+        markdownInner.className = 'qwen-markdown';
+        content.appendChild(markdown);
+        markdown.appendChild(markdownInner);
+        card.appendChild(content);
+        wrapper.appendChild(card);
+        messages.appendChild(wrapper);
+        window.scrollTo(0, document.body.scrollHeight);
+
+        let index = 0;
+        function addNext() {
+          if (index >= blocks.length) {
+            const hoc = document.createElement('div');
+            hoc.className = 'message-hoc-container';
+            const footer = document.createElement('div');
+            footer.className = 'response-message-footer';
+            footer.innerHTML = '<div class="response-message-footer-actions"></div>';
+            hoc.appendChild(footer);
+            card.appendChild(hoc);
+            return;
+          }
+          const block = blocks[index];
+          index += 1;
+          if (block.type === 'code') {
+            markdownInner.appendChild(codeBlock(block.lang, block.code));
+          } else {
+            const paragraph = document.createElement('div');
+            paragraph.className = 'qwen-markdown-paragraph';
+            const span = document.createElement('span');
+            span.className = 'qwen-markdown-text-node';
+            span.textContent = block.text;
+            paragraph.appendChild(span);
+            markdownInner.appendChild(paragraph);
+          }
+          setTimeout(addNext, 160);
+        }
+        setTimeout(addNext, 120);
+      }
+
+      function responseFor(prompt) {
+        const headerMatch = String(prompt || '').match(/^\s*\[Command Center\s*[·•\-—]\s*([^\]\n]+)\]/i);
+        const header = headerMatch ? headerMatch[1].trim().toLowerCase() : '';
+        if (header === 'ops task · ts-a') {
+          return [
+            { type: 'text', text: 'Собрал standalone OPS Task.' },
+            {
+              type: 'code',
+              lang: 'cc-task',
+              code: [
+                '<!-- cc-task: docs/codex/tasks/smoke-task.md -->',
+                '# OPS Task: Smoke Task',
+                '',
+                'Task shape: standalone',
+                '',
+                'Use AGENTS.md.',
+                '',
+                'Task:',
+                'Проверить перехват и блок задачи.',
+                '',
+                'Intent:',
+                'audit',
+                '',
+                'Scope:',
+                'Только smoke-проверка.',
+                '',
+                'Expected artifact:',
+                'audit findings',
+                '',
+                'Constraints / out of scope:',
+                'Ничего не менять.',
+                '',
+                'Validation / evidence:',
+                'Проверить вручную.',
+                '',
+                'Stop / escalation:',
+                'Остановиться при изменении контракта.',
+                '',
+                'Final response:',
+                'Краткий отчёт.',
+              ].join('\n'),
+            },
+            {
+              type: 'code',
+              lang: 'cc-launch',
+              code: [
+                '<!-- cc-launch -->',
+                'Use AGENTS.md.',
+                '',
+                'Execute:',
+                'docs/codex/tasks/smoke-task.md',
+                '',
+                'Follow the repository sequential bootstrap flow.',
+              ].join('\n'),
+            },
+          ];
+        }
+        if (header === 'сохранение working state') {
+          return [
+            { type: 'text', text: 'Обновляю рабочее состояние.' },
+            {
+              type: 'code',
+              lang: 'cc-state',
+              code: [
+                '<!-- cc-state: OPERATION_MEMORY.md -->',
+                '# Operation Memory',
+                '',
+                '## Текущая позиция',
+                '',
+                '- Stage: Smoke',
+                '- Step: Проверка памяти',
+                '- Точка продолжения: применить обновление',
+              ].join('\n'),
+            },
+            {
+              type: 'code',
+              lang: 'cc-state',
+              code: [
+                '<!-- cc-state: PROJECT_DEFINITION.md -->',
+                '# Project Definition',
+                '',
+                'Smoke-проект для проверки моста Command Center.',
+              ].join('\n'),
+            },
+          ];
+        }
+        if (header === 'активация оркестратора') {
+          return [{ type: 'text', text: 'Активация принята. Следующий шаг — верификация намерения.' }];
+        }
+        if (header === 'review результата') {
+          return [{ type: 'text', text: 'Review: результат соответствует задаче, findings отсутствуют.' }];
+        }
+        return [{ type: 'text', text: 'Принято.' }];
+      }
+
+      function sendCurrent() {
+        const text = textarea.value.trim();
+        if (!text) return;
+        appendUser(text);
+        textarea.value = '';
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        const blocks = responseFor(text);
+        window.__mock.assistantResponses.push(blocks);
+        setTimeout(() => appendAssistant(blocks), 100);
+      }
+
+      sendButton.addEventListener('click', sendCurrent);
+      textarea.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault();
+          sendCurrent();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
