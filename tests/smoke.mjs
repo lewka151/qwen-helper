@@ -233,6 +233,202 @@ async function runScopeScenario({ label, startPath, chatId, expectedProjectKey }
   }
 }
 
+async function runMonacoStateScenario() {
+  const monacoChatId = 'b2222222-2222-4222-8222-222222222222';
+  const projectKey = `chat:${monacoChatId}`;
+  const projectStorageKey = `ccq:v1:project:${encodeURIComponent(projectKey)}`;
+  const projectContent = [
+    '# Project Definition: Астрофизический обзор',
+    '',
+    '## Цель',
+    'Предоставить структурированную информацию о редких звёздах.',
+    '',
+    '## Критерии успеха',
+    '- Научная точность',
+    '- Читаемость',
+  ].join('\n');
+  const stageContent = [
+    '# Stage Plan: STAGE-1-ASTRO-SYNTHESIS',
+    '',
+    '## Цель этапа',
+    'Сгенерировать и отформатировать финальный ответ.',
+    '',
+    '## Шаги',
+    '1. Собрать фактуру.',
+    '2. Проверить формат.',
+  ].join('\n');
+
+  const monacoContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const monacoPage = await monacoContext.newPage();
+  const errors = [];
+  monacoPage.on('pageerror', (error) => errors.push(String(error && error.stack || error)));
+  monacoPage.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
+  });
+
+  try {
+    await monacoContext.addInitScript(gmShim);
+    await monacoPage.goto(`http://127.0.0.1:${port}/c/${monacoChatId}`, { waitUntil: 'domcontentloaded' });
+    await monacoPage.evaluate(() => window.__mock.clearMessages());
+    await monacoPage.evaluate((id) => window.__mock.setChatId(id), monacoChatId);
+    await monacoPage.addScriptTag({ path: userscript });
+    await monacoPage.waitForFunction(() => {
+      const host = document.getElementById('ccq-host');
+      return Boolean(host && host.shadowRoot && host.shadowRoot.querySelector('.ccq-panel'));
+    }, null, { timeout: 10000 });
+
+    await monacoPage.evaluate(({ projectContent, stageContent, chatId }) => {
+      const messageList = document.getElementById('messages');
+
+      function makePre(text) {
+        const pre = document.createElement('pre');
+        pre.className = 'qwen-markdown-code';
+        const headerWrapper = document.createElement('div');
+        headerWrapper.className = 'qwen-markdown-code-header-wrapper';
+        const header = document.createElement('div');
+        header.className = 'qwen-markdown-code-header';
+        const language = document.createElement('div');
+        language.textContent = 'markdown';
+        const actions = document.createElement('div');
+        actions.className = 'qwen-markdown-code-header-actions';
+        const copy = document.createElement('button');
+        copy.textContent = 'Копировать';
+        actions.appendChild(copy);
+        header.append(language, actions);
+        headerWrapper.appendChild(header);
+        pre.appendChild(headerWrapper);
+
+        const body = document.createElement('div');
+        body.className = 'qwen-markdown-code-body markdown';
+        const viewLines = document.createElement('div');
+        viewLines.className = 'view-lines monaco-mouse-cursor-text';
+        const lines = text.split('\n');
+        for (const rawLine of lines) {
+          const viewLine = document.createElement('div');
+          viewLine.className = 'view-line';
+          const outer = document.createElement('span');
+          const inner = document.createElement('span');
+          inner.textContent = rawLine.replace(/ /g, '\u00a0');
+          outer.appendChild(inner);
+          viewLine.appendChild(outer);
+          viewLines.appendChild(viewLine);
+        }
+        const margin = document.createElement('div');
+        margin.className = 'margin';
+        for (let index = 1; index <= lines.length; index += 1) {
+          const number = document.createElement('div');
+          number.textContent = String(index);
+          margin.appendChild(number);
+        }
+        body.append(viewLines, margin);
+        pre.appendChild(body);
+        return pre;
+      }
+
+      function makeParagraph(label) {
+        const paragraph = document.createElement('div');
+        paragraph.className = 'qwen-markdown-paragraph';
+        const strong = document.createElement('strong');
+        strong.className = 'qwen-markdown-strong';
+        const code = document.createElement('code');
+        code.className = 'qwen-markdown-codespan';
+        code.textContent = label;
+        strong.appendChild(code);
+        paragraph.appendChild(strong);
+        return paragraph;
+      }
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'qwen-chat-message qwen-chat-message-assistant';
+      const card = document.createElement('div');
+      card.className = 'chat-response-message';
+      card.id = 'chat-response-message-monaco-state';
+      const content = document.createElement('div');
+      content.className = 'response-message-content t2t phase-answer';
+      const markdown = document.createElement('div');
+      markdown.className = 'custom-qwen-markdown';
+      const markdownInner = document.createElement('div');
+      markdownInner.className = 'qwen-markdown';
+      const heading = document.createElement('h3');
+      heading.className = 'qwen-markdown-heading';
+      heading.textContent = '4. Компактное содержимое для файлов (Черновик)';
+      markdownInner.appendChild(heading);
+      markdownInner.appendChild(makeParagraph('PROJECT_DEFINITION.md'));
+      markdownInner.appendChild(makePre(projectContent));
+      markdownInner.appendChild(makeParagraph('STAGE_PLAN.md'));
+      markdownInner.appendChild(makePre(stageContent));
+      markdown.appendChild(markdownInner);
+      content.appendChild(markdown);
+      card.appendChild(content);
+
+      const hoc = document.createElement('div');
+      hoc.className = 'message-hoc-container';
+      const footer = document.createElement('div');
+      footer.className = 'response-message-footer';
+      const holder = document.createElement('div');
+      holder.setAttribute('data-chat-id', chatId);
+      footer.appendChild(holder);
+      hoc.appendChild(footer);
+      card.appendChild(hoc);
+      wrapper.appendChild(card);
+      messageList.appendChild(wrapper);
+    }, { projectContent, stageContent, chatId: monacoChatId });
+
+    let projectData;
+    try {
+      projectData = await waitFor(async () => {
+        const raw = await monacoPage.evaluate((key) => localStorage.getItem(key), projectStorageKey);
+        if (!raw) return null;
+        const value = JSON.parse(raw);
+        return value && value.pendingStates
+          && value.pendingStates['PROJECT_DEFINITION.md']
+          && value.pendingStates['STAGE_PLAN.md'] ? value : null;
+      }, 'Monaco memory files detected', 15000);
+    } catch (error) {
+      const debug = await monacoPage.evaluate(() => {
+        const storage = {};
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith('ccq:v1:')) storage[key] = localStorage.getItem(key);
+        }
+        const chatEntry = Object.entries(storage).find(([key]) => key.startsWith('ccq:v1:chat:'));
+        const projectEntry = Object.entries(storage).find(([key]) => key.startsWith('ccq:v1:project:'));
+        const message = document.querySelector('.qwen-chat-message-assistant');
+        return {
+          chat: chatEntry ? JSON.parse(chatEntry[1]) : null,
+          project: projectEntry ? JSON.parse(projectEntry[1]) : null,
+          assistantCount: document.querySelectorAll('.qwen-chat-message-assistant').length,
+          messageText: message ? (message.querySelector('.response-message-content')?.textContent || '').slice(0, 1200) : '',
+        };
+      });
+      console.error('MONACO DEBUG', JSON.stringify(debug, null, 2));
+      throw error;
+    }
+
+    assert(projectData.pendingStates['PROJECT_DEFINITION.md'].content === projectContent,
+      'Monaco PROJECT_DEFINITION.md extracted line-by-line');
+    assert(projectData.pendingStates['STAGE_PLAN.md'].content === stageContent,
+      'Monaco STAGE_PLAN.md extracted line-by-line');
+    for (const owner of ['PROJECT_DEFINITION.md', 'STAGE_PLAN.md']) {
+      const content = projectData.pendingStates[owner].content;
+      assert(!content.includes('\u00a0'), `${owner}: NBSP normalised to spaces`);
+      assert(!content.includes('Копировать'), `${owner}: Monaco header actions excluded`);
+      assert(!content.startsWith('markdown'), `${owner}: Monaco language header excluded`);
+      assert(!/^(?:1\n)?2\n3/m.test(content), `${owner}: Monaco line numbers excluded`);
+    }
+
+    const toastText = await monacoPage.evaluate(() => {
+      const root = document.getElementById('ccq-host')?.shadowRoot;
+      const toast = root?.querySelector('.ccq-toast');
+      return toast && !toast.hidden ? toast.textContent : '';
+    });
+    assert(toastText.includes('Открыть память'), 'Monaco state files raise a memory toast action');
+    assert(errors.length === 0, `monaco state scenario: no page errors: ${errors.join('\n')}`);
+    console.log('monaco-state smoke passed');
+  } finally {
+    await monacoContext.close();
+  }
+}
+
 try {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.addScriptTag({ path: userscript });
@@ -627,6 +823,7 @@ try {
     chatId: 'a1111111-1111-4111-8111-111111111111',
     expectedProjectKey: 'chat:a1111111-1111-4111-8111-111111111111',
   });
+  await runMonacoStateScenario();
 
   if (pageErrors.length) {
     throw new Error(`Page errors during smoke test:\n${pageErrors.join('\n')}`);

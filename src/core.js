@@ -8,7 +8,7 @@
 (function (global) {
   'use strict';
 
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
 
   const OWNERS = [
     'OPERATION_MEMORY.md',
@@ -406,6 +406,25 @@
     return '';
   }
 
+  function ownerFromLabelLine(line) {
+    let value = String(line == null ? '' : line).trim();
+    if (!value) return '';
+    value = value.replace(/^<!--\s*/, '').replace(/\s*-->$/, '');
+    value = value.replace(/^>\s*/, '');
+    value = value.replace(/^#{1,6}\s+/, '');
+    value = value.replace(/^(?:[-*+]|\d+(?:\.\d+)*[.)])\s+/, '');
+    value = value.replace(/^#{1,6}\s+/, '');
+    value = value.replace(/\*\*|__/g, '');
+    value = value.replace(/^\*+|\*+$/g, '').replace(/^_+|_+$/g, '');
+    value = value.replace(/`/g, '');
+    value = value.replace(/^["'«»]+|["'«»]+$/g, '').trim();
+    value = value.replace(/\s+[—–-]\s+.*$/, '').trim();
+    value = value.replace(/\s+\([^)]*\)\s*$/, '').trim();
+    value = value.replace(/^(?:файл|file|файл\s+памяти|файл\s+состояния|обновл[её]ние\s+файла)\s*[:—–-]?\s*/i, '');
+    value = value.replace(/[.:;]+$/g, '').trim();
+    return ownerFromTarget(value);
+  }
+
   function resolveArtifactPath(kind, target, content) {
     let path = pathForBlock(kind, target);
     if (path) return path;
@@ -502,6 +521,15 @@
     return null;
   }
 
+  function ownerLabelBeforeFence(lines, startLine) {
+    for (let cursor = startLine - 1; cursor >= 0 && startLine - cursor <= 8; cursor -= 1) {
+      const line = lines[cursor].trim();
+      if (!line) continue;
+      return ownerFromLabelLine(line);
+    }
+    return '';
+  }
+
   function markerInsideContent(content) {
     const lines = normalizeNewlines(content).split('\n');
     for (let index = 0; index < Math.min(lines.length, 4); index += 1) {
@@ -531,6 +559,12 @@
     for (const block of blocks) {
       let descriptor = parseFenceInfo(block.info);
       if (!descriptor) descriptor = markerBeforeFence(lines, block.startLine);
+      if (!descriptor) {
+        // Qwen often renders memory files as ordinary Markdown fences preceded by
+        // just the filename, e.g. `PROJECT_DEFINITION.md` followed by ```markdown.
+        const owner = ownerLabelBeforeFence(lines, block.startLine);
+        if (owner) descriptor = { kind: 'cc-state', target: owner };
+      }
       let content = block.content;
       if (descriptor) {
         const inside = markerInsideContent(content);
@@ -1191,6 +1225,7 @@
     pathForBlock,
     ownerFromTarget,
     ownerFromContent,
+    ownerFromLabelLine,
     parseFenceInfo,
     parseMarkerLine,
     scanFencedBlocks,

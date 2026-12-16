@@ -1381,8 +1381,22 @@
       const tag = root.tagName;
 
       if (tag === 'PRE') {
+        const monacoLines = root.querySelectorAll('.view-lines .view-line');
         const code = root.querySelector('code');
-        const content = (code ? code.textContent : root.textContent || '').replace(/\r\n?/g, '\n').replace(/\n+$/g, '');
+        let content = '';
+        if (monacoLines.length) {
+          // Qwen may render fenced code with Monaco; each .view-line is one logical line.
+          content = Array.from(monacoLines)
+            .map((line) => (line.textContent || '').replace(/\u00a0/g, ' '))
+            .join('\n');
+        } else if (code) {
+          content = code.textContent || '';
+        } else {
+          const clone = root.cloneNode(true);
+          clone.querySelectorAll('.qwen-markdown-code-header-wrapper, .qwen-markdown-code-header, .qwen-markdown-code-header-actions, button, svg').forEach((node) => node.remove());
+          content = clone.textContent || '';
+        }
+        content = content.replace(/\r\n?/g, '\n').replace(/\n+$/g, '');
         const language = codeLanguage(root, code);
         const fence = Core.fenceFor(content);
         return `\n${fence}${language}\n${content}\n${fence}\n`;

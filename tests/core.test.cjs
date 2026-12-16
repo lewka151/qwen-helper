@@ -80,6 +80,52 @@ test('derives a canonical state owner from the content heading when marker/path 
   assert.equal(Core.ownerFromContent('# Architecture'), 'ARCHITECTURE.md');
 });
 
+test('detects memory files from filename labels before plain Markdown fences', () => {
+  const markdown = [
+    '### 4. Компактное содержимое для файлов (Черновик)',
+    '',
+    '`PROJECT_DEFINITION.md`',
+    '',
+    '```markdown',
+    '# Project Definition',
+    '',
+    '## Цель',
+    '',
+    'Проверить извлечение Monaco.',
+    '```',
+    '',
+    '**STAGE_PLAN.md**',
+    '',
+    '```markdown',
+    '# Stage Plan',
+    '',
+    '- Шаг 1',
+    '```',
+  ].join('\n');
+  const parsed = Core.extractArtifacts(markdown);
+  assert.equal(parsed.states['PROJECT_DEFINITION.md'].content, '# Project Definition\n\n## Цель\n\nПроверить извлечение Monaco.');
+  assert.equal(parsed.states['STAGE_PLAN.md'].content, '# Stage Plan\n\n- Шаг 1');
+});
+
+test('recognises filename labels with headings, emphasis, prefixes and paths', () => {
+  assert.equal(Core.ownerFromLabelLine('`PROJECT_DEFINITION.md`'), 'PROJECT_DEFINITION.md');
+  assert.equal(Core.ownerFromLabelLine('**STAGE_PLAN.md**'), 'STAGE_PLAN.md');
+  assert.equal(Core.ownerFromLabelLine('### ARCHITECTURE.md'), 'ARCHITECTURE.md');
+  assert.equal(Core.ownerFromLabelLine('#### 4. OPERATION_MEMORY.md'), 'OPERATION_MEMORY.md');
+  assert.equal(Core.ownerFromLabelLine('### 4.1. *PROJECT_DEFINITION.md*'), 'PROJECT_DEFINITION.md');
+  assert.equal(Core.ownerFromLabelLine('Файл: PROJECT_DEFINITION.md'), 'PROJECT_DEFINITION.md');
+  assert.equal(Core.ownerFromLabelLine('**PROJECT_DEFINITION.md** (черновик)'), 'PROJECT_DEFINITION.md');
+  assert.equal(Core.ownerFromLabelLine('PROJECT_DEFINITION.md — обновлённое содержимое'), 'PROJECT_DEFINITION.md');
+  assert.equal(Core.ownerFromLabelLine('docs/state/STAGE_PLAN.md'), 'STAGE_PLAN.md');
+  assert.equal(Core.ownerFromLabelLine('4. Компактное содержимое для файлов (Черновик)'), '');
+  assert.equal(Core.ownerFromLabelLine('Не меняйте PROJECT_DEFINITION.md в этом ответе'), '');
+});
+
+test('does not treat an unlabelled Markdown fence as a memory file', () => {
+  const parsed = Core.extractArtifacts('```markdown\n# Project Definition\n\nText\n```');
+  assert.deepEqual(parsed.states, {});
+});
+
 test('supports legacy fence info with a path', () => {
   const text = [
     '```cc-task docs/codex/tasks/legacy.md',

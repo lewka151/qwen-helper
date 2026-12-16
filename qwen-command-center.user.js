@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Command Center — Qwen Orchestrator
 // @namespace    command-center-qwen
-// @version      1.2.0
+// @version      1.3.0
 // @description  Панель оркестратора Command Center для chat.qwen.ai: Stage Plan / OPS, перехват промптов и ответов, задачи в отдельном блоке для ручного переноса в исполняющий харнес.
 // @match        https://chat.qwen.ai/*
 // @run-at       document-idle
@@ -24,7 +24,7 @@
 (function (global) {
   'use strict';
 
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
 
   const OWNERS = [
     'OPERATION_MEMORY.md',
@@ -422,6 +422,25 @@
     return '';
   }
 
+  function ownerFromLabelLine(line) {
+    let value = String(line == null ? '' : line).trim();
+    if (!value) return '';
+    value = value.replace(/^<!--\s*/, '').replace(/\s*-->$/, '');
+    value = value.replace(/^>\s*/, '');
+    value = value.replace(/^#{1,6}\s+/, '');
+    value = value.replace(/^(?:[-*+]|\d+(?:\.\d+)*[.)])\s+/, '');
+    value = value.replace(/^#{1,6}\s+/, '');
+    value = value.replace(/\*\*|__/g, '');
+    value = value.replace(/^\*+|\*+$/g, '').replace(/^_+|_+$/g, '');
+    value = value.replace(/`/g, '');
+    value = value.replace(/^["'«»]+|["'«»]+$/g, '').trim();
+    value = value.replace(/\s+[—–-]\s+.*$/, '').trim();
+    value = value.replace(/\s+\([^)]*\)\s*$/, '').trim();
+    value = value.replace(/^(?:файл|file|файл\s+памяти|файл\s+состояния|обновл[её]ние\s+файла)\s*[:—–-]?\s*/i, '');
+    value = value.replace(/[.:;]+$/g, '').trim();
+    return ownerFromTarget(value);
+  }
+
   function resolveArtifactPath(kind, target, content) {
     let path = pathForBlock(kind, target);
     if (path) return path;
@@ -518,6 +537,15 @@
     return null;
   }
 
+  function ownerLabelBeforeFence(lines, startLine) {
+    for (let cursor = startLine - 1; cursor >= 0 && startLine - cursor <= 8; cursor -= 1) {
+      const line = lines[cursor].trim();
+      if (!line) continue;
+      return ownerFromLabelLine(line);
+    }
+    return '';
+  }
+
   function markerInsideContent(content) {
     const lines = normalizeNewlines(content).split('\n');
     for (let index = 0; index < Math.min(lines.length, 4); index += 1) {
@@ -547,6 +575,12 @@
     for (const block of blocks) {
       let descriptor = parseFenceInfo(block.info);
       if (!descriptor) descriptor = markerBeforeFence(lines, block.startLine);
+      if (!descriptor) {
+        // Qwen often renders memory files as ordinary Markdown fences preceded by
+        // just the filename, e.g. `PROJECT_DEFINITION.md` followed by ```markdown.
+        const owner = ownerLabelBeforeFence(lines, block.startLine);
+        if (owner) descriptor = { kind: 'cc-state', target: owner };
+      }
       let content = block.content;
       if (descriptor) {
         const inside = markerInsideContent(content);
@@ -1207,6 +1241,7 @@
     pathForBlock,
     ownerFromTarget,
     ownerFromContent,
+    ownerFromLabelLine,
     parseFenceInfo,
     parseMarkerLine,
     scanFencedBlocks,
@@ -2623,8 +2658,22 @@
       const tag = root.tagName;
 
       if (tag === 'PRE') {
+        const monacoLines = root.querySelectorAll('.view-lines .view-line');
         const code = root.querySelector('code');
-        const content = (code ? code.textContent : root.textContent || '').replace(/\r\n?/g, '\n').replace(/\n+$/g, '');
+        let content = '';
+        if (monacoLines.length) {
+          // Qwen may render fenced code with Monaco; each .view-line is one logical line.
+          content = Array.from(monacoLines)
+            .map((line) => (line.textContent || '').replace(/\u00a0/g, ' '))
+            .join('\n');
+        } else if (code) {
+          content = code.textContent || '';
+        } else {
+          const clone = root.cloneNode(true);
+          clone.querySelectorAll('.qwen-markdown-code-header-wrapper, .qwen-markdown-code-header, .qwen-markdown-code-header-actions, button, svg').forEach((node) => node.remove());
+          content = clone.textContent || '';
+        }
+        content = content.replace(/\r\n?/g, '\n').replace(/\n+$/g, '');
         const language = codeLanguage(root, code);
         const fence = Core.fenceFor(content);
         return `\n${fence}${language}\n${content}\n${fence}\n`;
