@@ -4920,7 +4920,7 @@
     }
     .ccq-panel {
       position: fixed; top: 0; right: 0; z-index: 2147483001;
-      width: min(510px, 100vw); height: 100vh;
+      width: min(470px, 100vw); height: 100vh;
       display: flex; flex-direction: column;
       background: #0f1722;
       border-left: 1px solid #2b3d52;
